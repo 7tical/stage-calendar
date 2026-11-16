@@ -1,0 +1,5 @@
+*.xlsx
+*.ics
+.venv/
+__pycache__/
+_site/
