@@ -19,6 +19,8 @@ import openpyxl
 STUDENT_NAME = os.environ.get("STUDENT_NAME") or "Paul REVEL"
 # Lien de partage OneDrive : gardé secret (donne accès aux données des autres étudiants)
 SHARE_LINK = os.environ.get("STAGE_SHARE_LINK", "")
+# Afficher les autres étudiants affectés au même poste sur le même créneau
+SHOW_PARTNERS = os.environ.get("SHOW_PARTNERS", "") == "1"
 
 
 def _hm(s):
@@ -40,7 +42,18 @@ ABS_LABELS = {"AJ": "Absence justifiée", "Au": "Autre", "C": "Cours", "E": "Exa
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
 
 
-def download() -> bytes:
+def download(attempts=4) -> bytes:
+    import time
+    for i in range(attempts):
+        try:
+            return _download()
+        except (OSError, RuntimeError):
+            if i == attempts - 1:
+                raise
+            time.sleep(5 * (i + 1))
+
+
+def _download() -> bytes:
     jar = http.cookiejar.CookieJar()
     op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar))
     op.addheaders = [("User-Agent", UA)]
@@ -72,9 +85,13 @@ def extract(wb):
     # ID de l'étudiant (Étudiants S1 : F = nom complet, C = identifiant)
     et = wb["Étudiants S1"]
     sid = None
+    names = {}   # ID -> nom complet
     for r in range(5, 62):
+        rid = cell_str(et.cell(r, 3).value)
+        if rid:
+            names[rid] = cell_str(et.cell(r, 6).value)
         if cell_str(et.cell(r, 6).value).lower() == STUDENT_NAME.lower():
-            sid = cell_str(et.cell(r, 3).value)
+            sid = rid
     if not sid:
         raise SystemExit(f"{STUDENT_NAME} introuvable dans « Étudiants S1 »")
 
@@ -94,12 +111,16 @@ def extract(wb):
             for h in range(2):
                 col0 = 3 + d * 8 + h * 4          # colonne C = 3
                 postes = []
+                partners = []   # (ID, nom) des autres étudiants sur le même poste
                 for r in range(top, top + 25):
-                    for c in range(col0, col0 + 4):
-                        if cell_str(plan.cell(r, c).value) == sid:
-                            name = cell_str(plan.cell(r, 2).value)
-                            if name and name not in postes:
-                                postes.append(name)
+                    row_ids = [cell_str(plan.cell(r, c).value) for c in range(col0, col0 + 4)]
+                    if sid in row_ids:
+                        name = cell_str(plan.cell(r, 2).value)
+                        if name and name not in postes:
+                            postes.append(name)
+                        for pid in row_ids:
+                            if pid and pid != sid and pid not in [p[0] for p in partners]:
+                                partners.append((pid, names.get(pid, pid)))
                 postes_s = ", ".join(postes)
                 motif = ""
                 if abs_row:
@@ -109,9 +130,13 @@ def extract(wb):
                 text = (f"{motif} - {postes_s}" if postes_s else motif) if motif else postes_s
                 green = bool(text) and text not in ABS_CODES and not text.startswith("J -")
                 if green:
-                    slots.append((monday + dt.timedelta(days=d), h, week, postes_s, motif))
+                    slots.append((monday + dt.timedelta(days=d), h, week, postes_s, motif, partners))
         m += 1
     return sid, slots
+
+
+def year(pid):
+    return f"{pid[0]}e année" if pid[:1].isdigit() else pid
 
 
 def esc(s):
@@ -132,12 +157,16 @@ def to_ics(sid, slots):
         "DTSTART:19701025T030000", "RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU", "END:STANDARD",
         "END:VTIMEZONE",
     ]
-    for day, h, week, postes, motif in slots:
+    for day, h, week, postes, motif, partners in slots:
         (sh, sm), (eh, em) = MORNING if h == 0 else AFTERNOON
         start = dt.datetime.combine(day, dt.time(sh, sm))
         end = dt.datetime.combine(day, dt.time(eh, em))
         title = f"Stage {postes}" if postes else "Stage"
         desc = f"Semaine S{week} – {'matin' if h == 0 else 'après-midi'}"
+        if SHOW_PARTNERS and partners:
+            title += " – avec " + ", ".join(n for _, n in partners)
+            desc += "\\n\\nAvec :" + "".join(
+                f"\\n• {esc(n)} ({year(pid)})" for pid, n in partners)
         if motif:
             desc += f"\\nMotif : {esc(ABS_LABELS.get(motif, motif))}"
         out += [
@@ -163,8 +192,9 @@ def main():
     with open(dest, "w", encoding="utf-8", newline="") as f:
         f.write(to_ics(sid, slots))
     print(f"{STUDENT_NAME} ({sid}) : {len(slots)} demi-journées de stage → {dest}")
-    for day, h, week, postes, motif in slots:
-        print(f"  S{week} {day:%a %d/%m} {'matin' if h == 0 else 'AM   '} {postes} {motif}")
+    for day, h, week, postes, motif, partners in slots:
+        with_s = (" avec " + ", ".join(n for _, n in partners)) if SHOW_PARTNERS and partners else ""
+        print(f"  S{week} {day:%a %d/%m} {'matin' if h == 0 else 'AM   '} {postes} {motif}{with_s}")
 
 
 if __name__ == "__main__":
