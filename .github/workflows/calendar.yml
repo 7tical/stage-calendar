@@ -34,6 +34,7 @@ jobs:
         run: |
           mkdir -p _site
           python stage_to_ics.py _site/stage.ics
+          STUDENT_NAME="Julie FAESCH" python stage_to_ics.py _site/julie-faesch.ics
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
