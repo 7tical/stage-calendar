@@ -33,7 +33,7 @@ jobs:
           AFTERNOON: ${{ vars.AFTERNOON || '13:30-17:30' }}
         run: |
           mkdir -p _site
-          python stage_to_ics.py _site/stage.ics
+          SHOW_PARTNERS=1 python stage_to_ics.py _site/stage.ics
           SHOW_PARTNERS=1 STUDENT_NAME="Julie FAESCH" python stage_to_ics.py _site/julie-faesch.ics
       - uses: actions/upload-pages-artifact@v3
         with:
