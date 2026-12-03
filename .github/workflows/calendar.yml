@@ -35,6 +35,7 @@ jobs:
           mkdir -p _site
           SHOW_PARTNERS=1 python stage_to_ics.py _site/stage.ics
           SHOW_PARTNERS=1 STUDENT_NAME="Julie FAESCH" python stage_to_ics.py _site/julie-faesch.ics
+          SHOW_PARTNERS=1 STUDENT_NAME="Justine GOBÉ" python stage_to_ics.py _site/justine-gobe.ics
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site
